@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Radar Yüksek Voltajlı Darbe (Spike) Simülatörü</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --fg: #f3f4f6;
+      --muted: #9ca3af;
+      --primary: #38bdf8;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --grid: rgba(255, 255, 255, 0.07);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+      padding: 24px 16px;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
+    .subtitle { font-size: 0.875rem; color: var(--muted); }
+    .controls {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 0.875rem;
+    }
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+    }
+    input[type="range"] {
+      accent-color: var(--primary);
+      cursor: pointer;
+      width: 150px;
+    }
+    input[type="checkbox"] {
+      accent-color: var(--primary);
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--fg);
+      font-weight: 600;
+      min-width: 56px;
+    }
+    .badges {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .badge-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+    }
+    .badge-label { color: var(--muted); }
+    .plots {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .plot-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .plot-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .plot-meta { color: var(--muted); font-weight: 400; }
+    canvas {
+      width: 100%;
+      height: 250px;
+      display: block;
+      border-radius: 6px;
+      background: #080d1a;
+    }
+    .legend {
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-top: 4px;
+    }
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Radar Yüksek Voltajlı Darbe (Spike) Simülatörü</h1>
+        <p class="subtitle">PIN Limiter → LNA → 12-bit ADC → LFM Matched Filter → 1D CA-CFAR</p>
+      </div>
+      <span class="subtitle">Gerçek Hedefler: 6.0 km &amp; 10.5 km</span>
+    </header>
+
+    <section class="controls">
+      <label class="control-group">
+        <span>Spike Gerilimi:</span>
+        <input id="spikeV" type="range" min="0" max="80" step="1" value="50" />
+        <span id="spikeVLabel" class="mono">50 V</span>
+      </label>
+
+      <label class="control-group">
+        <span>Spike Menzili:</span>
+        <input id="spikeR" type="range" min="1.5" max="13.5" step="0.1" value="5.7" />
+        <span id="spikeRLabel" class="mono">5.7 km</span>
+      </label>
+
+      <label class="control-group" style="color: var(--fg); cursor: pointer;">
+        <input id="limiterOn" type="checkbox" checked />
+        <span>PIN Diyot Limiter Aktif</span>
+      </label>
+    </section>
+
+    <section class="badges">
+      <div class="badge-card">
+        <span class="badge-label">LNA Durumu</span>
+        <span id="lnaBadge" class="mono">—</span>
+      </div>
+      <div class="badge-card">
+        <span class="badge-label">ADC Kırpılma (Clipping)</span>
+        <span id="clipBadge" class="mono">—</span>
+      </div>
+      <div class="badge-card">
+        <span class="badge-label">Hedef 1 (6.0 km)</span>
+        <span id="t1Badge" class="mono">—</span>
+      </div>
+      <div class="badge-card">
+        <span class="badge-label">Hedef 2 (10.5 km)</span>
+        <span id="t2Badge" class="mono">—</span>
+      </div>
+    </section>
+
+    <section class="plots">
+      <div class="plot-card">
+        <div class="plot-header">
+          <span>1. ADC Çıkışı (I-Kanalı, ±1V Sınırlı)</span>
+          <span class="plot-meta">Zaman / Menzil</span>
+        </div>
+        <canvas id="adcCanvas"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background: var(--primary);"></i>ADC I-Kanalı (V)</span>
+          <span><i class="dot" style="background: var(--error);"></i>ADC Tam Ölçek Sınırı (±1V)</span>
+        </div>
+      </div>
+
+      <div class="plot-card">
+        <div class="plot-header">
+          <span>2. Radar Çıkışı (Matched Filter &amp; CA-CFAR)</span>
+          <span class="plot-meta">Güç (dB)</span>
+        </div>
+        <canvas id="mfCanvas"></canvas>
+        <div class="legend">
+          <span><i class="dot" style="background: var(--success);"></i>Matched Filter (dB)</span>
+          <span><i class="dot" style="background: var(--warning);"></i>CA-CFAR Eşiği (dB)</span>
+          <span><i class="dot" style="background: var(--error);"></i>Spike Konumu</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const N = 500;
+    const FS = 5e6;
+    const C = 3e8;
+    const NP = 50;
+    const BW = 1e6;
+    const ADC_VREF = 1.0;
+
+    const noiseI = new Float64Array(N);
+    const noiseQ = new Float64Array(N);
+    let seed = 1337;
+    function randn() {
+      seed = (seed * 16807) % 2147483647;
+      const u1 = Math.max(1e-7, seed / 2147483647);
+      seed = (seed * 16807) % 2147483647;
+      const u2 = seed / 2147483647;
+      return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    }
+    for (let i = 0; i < N; i++) {
+      noiseI[i] = 0.045 * randn();
+      noiseQ[i] = 0.045 * randn();
+    }
+
+    const refI = new Float64Array(NP);
+    const refQ = new Float64Array(NP);
+    const kChirp = BW / (NP / FS);
+    for (let i = 0; i < NP; i++) {
+      const t = (i / FS) - (NP / (2 * FS));
+      const phase = Math.PI * kChirp * t * t;
+      refI[i] = Math.cos(phase);
+      refQ[i] = Math.sin(phase);
+    }
+
+    function simulate(spikeV, spikeR, limiterOn) {
+      const rxI = new Float64Array(N);
+      const rxQ = new Float64Array(N);
+      for (let i = 0; i < N; i++) {
+        rxI[i] = noiseI[i];
+        rxQ[i] = noiseQ[i];
+      }
+
+      const targets = [
+        { r: 6.0, amp: 0.13 },
+        { r: 10.5, amp: 0.16 }
+      ];
+      for (const tg of targets) {
+        const center = Math.round((2 * tg.r * 1e3 / C) * FS);
+        const start = center - Math.floor(NP / 2);
+        for (let m = 0; m < NP; m++) {
+          const idx = start + m;
+          if (idx >= 0 && idx < N) {
+            rxI[idx] += tg.amp * refI[m];
+            rxQ[idx] += tg.amp * refQ[m];
+          }
+        }
+      }
+
+      if (spikeV > 0) {
+        const sIdx = Math.round((2 * spikeR * 1e3 / C) * FS);
+        for (let k = 0; k < 3; k++) {
+          if (sIdx + k >= 0 && sIdx + k < N) {
+            const dec = Math.exp(-k / 1.4);
+            rxI[sIdx + k] += spikeV * dec;
+            rxQ[sIdx + k] += spikeV * 0.25 * dec;
+          }
+        }
+      }
+
+      let peakIn = 0;
+      for (let i = 0; i < N; i++) {
+        const mag = Math.hypot(rxI[i], rxQ[i]);
+        if (mag > peakIn) peakIn = mag;
+      }
+
+      const atten = new Float64Array(N).fill(1.0);
+      const clampV = 0.85;
+      let lnaDamaged = false;
+
+      if (limiterOn) {
+        const recSamples = 32;
+        for (let i = 0; i < N; i++) {
+          const mag = Math.hypot(rxI[i], rxQ[i]);
+          if (mag > clampV && spikeV > 5) {
+            for (let d = 0; d < recSamples && i + d < N; d++) {
+              const env = 1.0 - 0.88 * Math.exp(-d / (recSamples / 2.4));
+              if (env < atten[i + d]) atten[i + d] = env;
+            }
+          }
+        }
+        let firstSpikeDone = false;
+        for (let i = 0; i < N; i++) {
+          const mag = Math.hypot(rxI[i], rxQ[i]);
+          if (mag > clampV) {
+            const targetMag = !firstSpikeDone ? Math.min(mag, 1.12) : clampV * atten[i];
+            firstSpikeDone = true;
+            rxI[i] = (rxI[i] / mag) * targetMag;
+            rxQ[i] = (rxQ[i] / mag) * targetMag;
+          } else {
+            rxI[i] *= atten[i];
+            rxQ[i] *= atten[i];
+          }
+        }
+      } else {
+        lnaDamaged = peakIn > 2.5;
+        for (let i = 0; i < N; i++) {
+          const mag = Math.hypot(rxI[i], rxQ[i]);
+          if (mag > 1e-9) {
+            const sat = Math.tanh(mag / 2.0) * 2.0 / mag;
+            rxI[i] *= sat;
+            rxQ[i] *= sat;
+          }
+        }
+      }
+
+      let clippedCount = 0;
+      const adcI = new Float64Array(N);
+      const adcQ = new Float64Array(N);
+      const levels = 2047;
+      for (let i = 0; i < N; i++) {
+        if (Math.abs(rxI[i]) >= ADC_VREF || Math.abs(rxQ[i]) >= ADC_VREF) clippedCount++;
+        const ci = Math.max(-ADC_VREF, Math.min(ADC_VREF, rxI[i]));
+        const cq = Math.max(-ADC_VREF, Math.min(ADC_VREF, rxQ[i]));
+        adcI[i] = Math.round((ci / ADC_VREF) * levels) / levels * ADC_VREF;
+        adcQ[i] = Math.round((cq / ADC_VREF) * levels) / levels * ADC_VREF;
+      }
+
+      const mfPower = new Float64Array(N);
+      const mfDb = new Float64Array(N);
+      const norm = Math.sqrt(NP);
+      const half = Math.floor(NP / 2);
+      for (let n = 0; n < N; n++) {
+        let sumI = 0;
+        let sumQ = 0;
+        for (let m = 0; m < NP; m++) {
+          const sigIdx = n + m - half;
+          if (sigIdx >= 0 && sigIdx < N) {
+            const sr = adcI[sigIdx];
+            const si = adcQ[sigIdx];
+            const rr = refI[m];
+            const ri = -refQ[m];
+            sumI += sr * rr - si * ri;
+            sumQ += sr * ri + si * rr;
+          }
+        }
+        const p = (sumI * sumI + sumQ * sumQ) / (norm * norm);
+        mfPower[n] = p;
+        mfDb[n] = 10 * Math.log10(Math.max(p, 1e-6));
+      }
+
+      const nTrain = 16;
+      const nGuard = 4;
+      const pfa = 1e-4;
+      const totalTrain = 2 * nTrain;
+      const alpha = totalTrain * (Math.pow(pfa, -1 / totalTrain) - 1);
+      const cfarDb = new Float64Array(N);
+      const cfarPow = new Float64Array(N);
+      for (let i = 0; i < N; i++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let k = -nTrain - nGuard; k <= nTrain + nGuard; k++) {
+          if (Math.abs(k) <= nGuard) continue;
+          const idx = i + k;
+          if (idx >= 0 && idx < N) {
+            sum += mfPower[idx];
+            cnt++;
+          }
+        }
+        const thresh = alpha * (sum / Math.max(1, cnt));
+        cfarPow[i] = thresh;
+        cfarDb[i] = 10 * Math.log10(Math.max(thresh, 1e-6));
+      }
+
+      function checkTarget(rKm) {
+        const cIdx = Math.round((2 * rKm * 1e3 / C) * FS);
+        let det = false;
+        let bestMargin = -99;
+        for (let k = -3; k <= 3; k++) {
+          const idx = cIdx + k;
+          if (idx >= 0 && idx < N) {
+            const margin = mfDb[idx] - cfarDb[idx];
+            if (margin > bestMargin) bestMargin = margin;
+            if (mfPower[idx] > cfarPow[idx]) det = true;
+          }
+        }
+        return { det, margin: bestMargin };
+      }
+
+      return {
+        adcI,
+        mfDb,
+        cfarDb,
+        lnaDamaged,
+        clipPct: (clippedCount / N) * 100,
+        t1: checkTarget(6.0),
+        t2: checkTarget(10.5)
+      };
+    }
+
+    function prepCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function draw() {
+      const spikeV = parseFloat(document.getElementById('spikeV').value);
+      const spikeR = parseFloat(document.getElementById('spikeR').value);
+      const limiterOn = document.getElementById('limiterOn').checked;
+
+      document.getElementById('spikeVLabel').textContent = `${spikeV} V`;
+      document.getElementById('spikeRLabel').textContent = `${spikeR.toFixed(1)} km`;
+
+      const res = simulate(spikeV, spikeR, limiterOn);
+      const colors = {
+        fg: '#f3f4f6',
+        muted: '#9ca3af',
+        primary: '#38bdf8',
+        success: '#10b981',
+        warning: '#f59e0b',
+        error: '#ef4444',
+        grid: 'rgba(255,255,255,0.07)'
+      };
+
+      const lnaEl = document.getElementById('lnaBadge');
+      lnaEl.textContent = res.lnaDamaged ? 'YANMA RİSKİ!' : 'Güvende';
+      lnaEl.style.color = res.lnaDamaged ? colors.error : colors.success;
+
+      const clipEl = document.getElementById('clipBadge');
+      clipEl.textContent = `%${res.clipPct.toFixed(1)}`;
+      clipEl.style.color = res.clipPct > 0 ? colors.warning : colors.fg;
+
+      const t1El = document.getElementById('t1Badge');
+      t1El.textContent = res.t1.det ? `Tespit (+${res.t1.margin.toFixed(1)}dB)` : `Maskelendi (${res.t1.margin.toFixed(1)}dB)`;
+      t1El.style.color = res.t1.det ? colors.success : colors.error;
+
+      const t2El = document.getElementById('t2Badge');
+      t2El.textContent = res.t2.det ? `Tespit (+${res.t2.margin.toFixed(1)}dB)` : `Maskelendi (${res.t2.margin.toFixed(1)}dB)`;
+      t2El.style.color = res.t2.det ? colors.success : colors.error;
+
+      const pad = { l: 38, r: 14, t: 14, b: 24 };
+
+      // 1. ADC Canvas
+      const adcC = prepCanvas(document.getElementById('adcCanvas'));
+      const pw = adcC.w - pad.l - pad.r;
+      const ph = adcC.h - pad.t - pad.b;
+      adcC.ctx.clearRect(0, 0, adcC.w, adcC.h);
+      adcC.ctx.strokeStyle = colors.grid;
+      for (const v of [-1, -0.5, 0, 0.5, 1]) {
+        const y = pad.t + ((1.2 - v) / 2.4) * ph;
+        adcC.ctx.beginPath();
+        adcC.ctx.moveTo(pad.l, y);
+        adcC.ctx.lineTo(pad.l + pw, y);
+        adcC.ctx.stroke();
+      }
+      adcC.ctx.setLineDash([4, 3]);
+      adcC.ctx.strokeStyle = colors.error;
+      for (const v of [-1, 1]) {
+        const y = pad.t + ((1.2 - v) / 2.4) * ph;
+        adcC.ctx.beginPath();
+        adcC.ctx.moveTo(pad.l, y);
+        adcC.ctx.lineTo(pad.l + pw, y);
+        adcC.ctx.stroke();
+      }
+      adcC.ctx.setLineDash([]);
+
+      adcC.ctx.strokeStyle = colors.primary;
+      adcC.ctx.lineWidth = 1.3;
+      adcC.ctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        const x = pad.l + (i / (N - 1)) * pw;
+        const y = pad.t + ((1.2 - res.adcI[i]) / 2.4) * ph;
+        if (i === 0) adcC.ctx.moveTo(x, y);
+        else adcC.ctx.lineTo(x, y);
+      }
+      adcC.ctx.stroke();
+
+      adcC.ctx.fillStyle = colors.muted;
+      adcC.ctx.font = '11px monospace';
+      adcC.ctx.fillText('+1V', 6, pad.t + ((1.2 - 1) / 2.4) * ph + 3);
+      adcC.ctx.fillText(' 0V', 6, pad.t + (1.2 / 2.4) * ph + 3);
+      adcC.ctx.fillText('-1V', 6, pad.t + ((1.2 + 1) / 2.4) * ph + 3);
+      for (const km of [0, 5, 10, 15]) {
+        const x = pad.l + (km / 15) * pw;
+        adcC.ctx.fillText(`${km}km`, Math.min(adcC.w - 32, Math.max(pad.l, x - 12)), adcC.h - 6);
+      }
+
+      // 2. Matched Filter + CFAR Canvas
+      const mfC = prepCanvas(document.getElementById('mfCanvas'));
+      const minDb = -35;
+      const maxDb = 5;
+      const mapY = (db) => pad.t + ((maxDb - Math.max(minDb, Math.min(maxDb, db))) / (maxDb - minDb)) * ph;
+
+      mfC.ctx.clearRect(0, 0, mfC.w, mfC.h);
+      mfC.ctx.strokeStyle = colors.grid;
+      for (const db of [0, -10, -20, -30]) {
+        const y = mapY(db);
+        mfC.ctx.beginPath();
+        mfC.ctx.moveTo(pad.l, y);
+        mfC.ctx.lineTo(pad.l + pw, y);
+        mfC.ctx.stroke();
+      }
+
+      mfC.ctx.setLineDash([2, 3]);
+      mfC.ctx.strokeStyle = colors.muted;
+      for (const km of [6.0, 10.5]) {
+        const x = pad.l + (km / 15) * pw;
+        mfC.ctx.beginPath();
+        mfC.ctx.moveTo(x, pad.t);
+        mfC.ctx.lineTo(x, pad.t + ph);
+        mfC.ctx.stroke();
+      }
+
+      if (spikeV > 0) {
+        const sx = pad.l + (spikeR / 15) * pw;
+        mfC.ctx.strokeStyle = colors.error;
+        mfC.ctx.beginPath();
+        mfC.ctx.moveTo(sx, pad.t);
+        mfC.ctx.lineTo(sx, pad.t + ph);
+        mfC.ctx.stroke();
+      }
+      mfC.ctx.setLineDash([]);
+
+      mfC.ctx.strokeStyle = colors.success;
+      mfC.ctx.lineWidth = 1.5;
+      mfC.ctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        const x = pad.l + (i / (N - 1)) * pw;
+        const y = mapY(res.mfDb[i]);
+        if (i === 0) mfC.ctx.moveTo(x, y);
+        else mfC.ctx.lineTo(x, y);
+      }
+      mfC.ctx.stroke();
+
+      mfC.ctx.setLineDash([5, 3]);
+      mfC.ctx.strokeStyle = colors.warning;
+      mfC.ctx.lineWidth = 1.4;
+      mfC.ctx.beginPath();
+      for (let i = 0; i < N; i++) {
+        const x = pad.l + (i / (N - 1)) * pw;
+        const y = mapY(res.cfarDb[i]);
+        if (i === 0) mfC.ctx.moveTo(x, y);
+        else mfC.ctx.lineTo(x, y);
+      }
+      mfC.ctx.stroke();
+      mfC.ctx.setLineDash([]);
+
+      mfC.ctx.fillStyle = colors.muted;
+      mfC.ctx.font = '11px monospace';
+      mfC.ctx.fillText(' 0dB', 4, mapY(0) + 3);
+      mfC.ctx.fillText('-15', 6, mapY(-15) + 3);
+      mfC.ctx.fillText('-30', 6, mapY(-30) + 3);
+      for (const km of [0, 5, 10, 15]) {
+        const x = pad.l + (km / 15) * pw;
+        mfC.ctx.fillText(`${km}km`, Math.min(mfC.w - 32, Math.max(pad.l, x - 12)), mfC.h - 6);
+      }
+    }
+
+    document.getElementById('spikeV').addEventListener('input', draw);
+    document.getElementById('spikeR').addEventListener('input', draw);
+    document.getElementById('limiterOn').addEventListener('change', draw);
+    window.addEventListener('resize', draw);
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
